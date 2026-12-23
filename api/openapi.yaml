@@ -17,7 +17,7 @@ info:
     identifier: NOASSERTION
 servers:
   - url: https://sync.example.com/api/v1
-    description: 例（接続先はエージェントの設定で変えられる）
+    description: 例（接続先はエージェントの設定で変えられる。エージェントの `--server` には `/api/v1` まで含めた URL を渡す）
   - url: http://localhost:5000/api/v1
     description: 開発用
 tags:
@@ -57,6 +57,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
@@ -80,6 +81,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /auth/logout:
@@ -105,6 +107,7 @@ paths:
       description: |
         ログインのあとに呼ぶ。このマシンを登録し（`deviceId` を持っていればそのマシンを更新し）、ログインのセッションをこのマシンに結びつける。
         以後、エージェントは `X-Device-Id` ヘッダーに `deviceId` を付けて呼ぶ。
+        送った `deviceId` が無い・止められている・ほかの利用者のものなら 404。エージェントは `deviceId` を null にして、新しいマシンとして登録し直す（止められたマシンは戻さない。登録し直すにはログインが要る）。
         マシンを止めると（API-DEV03）、結びついたセッションのリフレッシュトークンを失効させる。
       requestBody:
         required: true
@@ -531,9 +534,9 @@ components:
       required: [accessToken, expiresInSeconds, refreshToken, refreshTokenExpiresInSeconds, sessionId]
       properties:
         accessToken: { type: string, description: JWT }
-        expiresInSeconds: { type: integer, description: アクセストークンの有効な秒数 }
+        expiresInSeconds: { type: integer, minimum: 1, description: アクセストークンの有効な秒数, examples: [900] }
         refreshToken: { type: string, description: 次に使うリフレッシュトークン（前のものは使えなくなる） }
-        refreshTokenExpiresInSeconds: { type: integer }
+        refreshTokenExpiresInSeconds: { type: integer, minimum: 1, description: リフレッシュトークンの有効な秒数, examples: [2592000] }
         sessionId: { type: string, description: ログインのセッション。取り直し・ログアウトで使う }
 
     DeviceRegisterRequest:
