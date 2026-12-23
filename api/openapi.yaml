@@ -6,8 +6,9 @@ info:
   description: |
     dotclaude-sync のエージェント（利用者のマシンで常駐）と、サーバーの間の API。
 
-    - エージェントが話す相手はサーバーだけ。GitHub などの外部の提供元とやりとりするのはサーバー
-    - ログインのあとは、サーバーが発行した JWT（アクセストークン）を `Authorization: Bearer` で送る
+    - ログインは ID とパスワード（nslib の JWT）。外部の提供元（GitHub・Google など）でのログインは、あとで足す（サーバーが中継し、エージェントは提供元と直接やりとりしない）
+    - ログインのあとは、JWT（アクセストークン）を `Authorization: Bearer` で、このマシンの ID を `X-Device-Id` で送る
+    - 項目名は camelCase
     - エラーは RFC 7807（`application/problem+json`）
     - 日時は UTC（ISO 8601）
     - テキストのファイルは UTF-8・改行は LF・BOM なしで送る。比べる・ハッシュを取るのも、この形にそろえたあと
@@ -21,7 +22,7 @@ servers:
     description: 開発用
 tags:
   - name: auth
-    description: ログイン（ブラウザ＋ループバック・デバイスフロー・リフレッシュ）
+    description: ログイン（ID とパスワード・取り直し・ログアウト）
   - name: devices
     description: マシン
   - name: repositories
@@ -35,140 +36,90 @@ security:
 
 paths:
   /auth/login:
-    get:
+    post:
       tags: [auth]
       operationId: authLogin
-      summary: "[API-AUTH01] ログインを始める（ブラウザで開く）"
+      summary: "[API-AUTH01] ログイン（ID とパスワード）"
       description: |
-        エージェントが既定のブラウザで開く。サーバーは外部の提供元（最初は GitHub）のログインへ転送する。
-        ログインが終わると、サーバーはブラウザを `redirect_uri`（エージェントが待ち受ける手元のポート）へ、一度だけ使える `code` を付けて戻す。
-        `redirect_uri` は `http://127.0.0.1:{port}/` か `http://localhost:{port}/` だけを受け付ける。
-      security: []
-      parameters:
-        - name: redirect_uri
-          in: query
-          required: true
-          schema: { type: string, format: uri, examples: ["http://127.0.0.1:53682/callback"] }
-        - name: code_challenge
-          in: query
-          required: true
-          description: PKCE。code_verifier の SHA-256 を base64url にしたもの
-          schema: { type: string }
-        - name: code_challenge_method
-          in: query
-          required: true
-          schema: { type: string, enum: [S256] }
-        - name: state
-          in: query
-          required: true
-          description: エージェントが作るランダムな値。戻ってきたときに同じかを確かめる
-          schema: { type: string }
-        - name: provider
-          in: query
-          required: false
-          schema: { $ref: "#/components/schemas/ExternalProvider" }
-      responses:
-        "302":
-          description: 外部の提供元のログインへ転送する
-        "400": { $ref: "#/components/responses/BadRequest" }
-
-  /auth/callback/{provider}:
-    get:
-      tags: [auth]
-      operationId: authCallback
-      summary: "[API-AUTH02] 外部の提供元から戻る（サーバーの中で使う）"
-      description: |
-        外部の提供元（GitHub の OAuth App のコールバック URL）が呼ぶ。エージェントは呼ばない。
-        サーバーは提供元のトークンを取り、本人の ID（GitHub は数値の ID）を確かめて利用者を引く（いなければ作る）。
-        ブラウザ＋ループバックのときは `redirect_uri` へ、デバイスフローのときは「ログインしました」の画面へ進める。
-        提供元のトークンはサーバーの中だけで使い、エージェントには渡さない。
-      security: []
-      parameters:
-        - name: provider
-          in: path
-          required: true
-          schema: { $ref: "#/components/schemas/ExternalProvider" }
-        - name: code
-          in: query
-          required: true
-          schema: { type: string }
-        - name: state
-          in: query
-          required: true
-          schema: { type: string }
-      responses:
-        "302":
-          description: エージェントの `redirect_uri`（`code` と `state` を付ける）か、デバイスフローの完了の画面へ転送する
-        "400": { $ref: "#/components/responses/BadRequest" }
-
-  /auth/device/code:
-    post:
-      tags: [auth]
-      operationId: authDeviceCode
-      summary: "[API-AUTH03] デバイスコードをもらう（画面の無いマシン）"
-      description: |
-        エージェントは返ってきた `verification_uri` と `user_code` を画面に出し、`interval` 秒ごとに `/auth/token`（grant_type=device_code）を呼ぶ。
-        利用者は別のマシンのブラウザで `verification_uri` を開いてコードを入れ、外部の提供元でログインする。
-      security: []
-      responses:
-        "200":
-          description: デバイスコード
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DeviceCodeResponse" }
-        "429":
-          description: 頼む回数が多すぎる
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-
-  /auth/token:
-    post:
-      tags: [auth]
-      operationId: authToken
-      summary: "[API-AUTH04] トークンをもらう"
-      description: |
-        3 通りで、アクセストークン（JWT）とリフレッシュトークンをもらう。
-
-        | grant_type | 使うとき |
-        |---|---|
-        | `authorization_code` | ブラウザ＋ループバックで戻ってきた `code` と、PKCE の `code_verifier` |
-        | `device_code` | デバイスフロー。ログインが終わるまでは 400（`authorization_pending`）が返る |
-        | `refresh_token` | アクセストークンの期限が切れたとき。リフレッシュトークンは毎回新しいものに取り替える |
-
-        初めてのログイン（`authorization_code`・`device_code`）では、マシンを登録する（`device`）。
-        リフレッシュトークンはマシンごと。使用済みのリフレッシュトークンがもう一度来たら、盗まれたとみなして、そのマシンのトークンを全部止める（401）。
+        ID とパスワードでログインし、アクセストークン（JWT）とリフレッシュトークンをもらう（nslib の JWT の `AuthController`）。
+        エージェントはコンソールで ID とパスワードを入れてもらう（Windows も Linux も同じ）。パスワードは保存しない。
+        ログインのあと、`POST /devices`（API-DEV04）でこのマシンを登録する。
+        回数の制限がある（短い時間に何度も失敗すると 429）。
       security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/TokenRequest" }
+            schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
         "200":
           description: トークン
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenResponse" }
-        "400":
-          description: |
-            要求が正しくない。デバイスフローでまだログインが終わっていないときは `type` が `.../authorization_pending`、
-            問い合わせが速すぎるときは `.../slow_down`、デバイスコードの期限切れは `.../expired_token`
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: authRefresh
+      summary: "[API-AUTH02] トークンを取り直す"
+      description: |
+        アクセストークンの期限が切れたら、リフレッシュトークンで取り直す。リフレッシュトークンは毎回新しいものに取り替わる（前のものは使えなくなる）。
+        使用済みのリフレッシュトークンがもう一度来たら、盗まれたとみなしてセッションごと失効させる（401。ログインからやり直し）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: トークン
           content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /auth/logout:
     post:
       tags: [auth]
       operationId: authLogout
-      summary: "[API-AUTH05] ログアウト（このマシンのトークンを止める）"
+      summary: "[API-AUTH03] ログアウト"
+      description: このセッションのリフレッシュトークンを失効させる
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogoutRequest" }
       responses:
-        "204": { description: 止めた }
+        "200": { description: 失効させた }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /devices:
+    post:
+      tags: [devices]
+      operationId: registerDevice
+      summary: "[API-DEV04] このマシンを登録する（ログインのあと）"
+      description: |
+        ログインのあとに呼ぶ。このマシンを登録し（`deviceId` を持っていればそのマシンを更新し）、ログインのセッションをこのマシンに結びつける。
+        以後、エージェントは `X-Device-Id` ヘッダーに `deviceId` を付けて呼ぶ。
+        マシンを止めると（API-DEV03）、結びついたセッションのリフレッシュトークンを失効させる。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceRegisterRequest" }
+      responses:
+        "200":
+          description: 登録したマシン
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
     get:
       tags: [devices]
       operationId: listDevices
@@ -215,7 +166,7 @@ paths:
       summary: "[API-DEV03] マシンを止める（PC をなくしたとき）"
       description: マシンを無効にし、そのマシンのトークンを全部止める。そのマシンのエージェントは次の呼び出しで 401 になる
       parameters:
-        - name: row_version
+        - name: rowVersion
           in: query
           required: true
           schema: { type: string, format: uuid }
@@ -230,9 +181,11 @@ paths:
       tags: [repositories]
       operationId: reportClones
       summary: "[API-REPO01] このマシンのクローンを送る"
+      parameters:
+        - $ref: "#/components/parameters/DeviceIdHeader"
       description: |
         エージェントが探した結果を、このマシンの全部のクローンとしてまとめて送る（置き換え）。
-        サーバーは、そろえた URL（`canonical_url`）でリポジトリを引き（無ければ作る）、マシンのクローンを登録・更新する。
+        サーバーは、そろえた URL（`canonicalUrl`）でリポジトリを引き（無ければ作る）、マシンのクローンを登録・更新する。
         今回の一覧に無いクローンは無効にする（そのマシンから無くなった）。
         サブモジュールは送らない（同期の対象にしない）。
       requestBody:
@@ -274,15 +227,16 @@ paths:
       operationId: getChanges
       summary: "[API-SYNC01] 変更を取る"
       description: |
-        通し番号（`change_seq`）が `since` より後の変更を、通し番号の順に返す。中身も一緒に返す。
-        `has_more` が true なら、`next_since` を `since` にしてもう一度呼ぶ。
+        通し番号（`changeSeq`）が `since` より後の変更を、通し番号の順に返す。中身も一緒に返す。
+        `hasMore` が true なら、`nextSince` を `since` にしてもう一度呼ぶ。
         自分のマシンが送った版も含む（エージェントは受け取った版として扱える）。
         ぶつかって今の版にならなかった版は含めない（ぶつかりの API で見る）。
       parameters:
+        - $ref: "#/components/parameters/DeviceIdHeader"
         - name: since
           in: query
           required: true
-          description: 前回の `next_since`。初めては 0
+          description: 前回の `nextSince`。初めては 0
           schema: { type: integer, format: int64, minimum: 0 }
         - name: limit
           in: query
@@ -302,17 +256,19 @@ paths:
       tags: [sync]
       operationId: uploadVersions
       summary: "[API-SYNC02] 変更を送る（まとめて）"
+      parameters:
+        - $ref: "#/components/parameters/DeviceIdHeader"
       description: |
         このマシンで変わったファイルを、まとめて送る。1 件ずつ結果を返す（1 件がぶつかっても、ほかは受け付ける）。
 
         | 結果 | 起きたこと |
         |---|---|
-        | `Accepted` | `base_version_no` が今の版と同じだった。新しい版になった |
+        | `Accepted` | `baseVersionNo` が今の版と同じだった。新しい版になった |
         | `Identical` | 中身が今の版と同じだった（ハッシュが一致）。版は作らない |
-        | `Conflict` | `base_version_no` が今の版と違った（ほかのマシンが先に書き換えた）。送った版は候補として残し、ぶつかりを作る（または今あるぶつかりに足す） |
+        | `Conflict` | `baseVersionNo` が今の版と違った（ほかのマシンが先に書き換えた）。送った版は候補として残し、ぶつかりを作る（または今あるぶつかりに足す） |
 
-        初めて同期するマシンは `base_version_no` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
-        消したファイルは `is_tombstone: true`（中身なし）で送る。
+        初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
+        消したファイルは `isTombstone: true`（中身なし）で送る。
       requestBody:
         required: true
         content:
@@ -337,9 +293,11 @@ paths:
       tags: [sync]
       operationId: reportApplied
       summary: "[API-SYNC03] 書き戻した版を送る"
+      parameters:
+        - $ref: "#/components/parameters/DeviceIdHeader"
       description: |
         このマシン（クローン）に、どのファイルのどの版まで書き戻したかを送る。
-        案件のファイルはクローンごと（`device_repository_id`）、ユーザー全体のファイルはマシンごと（`device_repository_id` なし）。
+        案件のファイルはクローンごと（`deviceRepositoryId`）、ユーザー全体のファイルはマシンごと（`deviceRepositoryId` なし）。
       requestBody:
         required: true
         content:
@@ -357,9 +315,9 @@ paths:
       tags: [sync]
       operationId: listFileVersions
       summary: "[API-SYNC04] ファイルの版の一覧"
-      description: 新しい順。中身は `include_content=true` のときだけ返す
+      description: 新しい順。中身は `includeContent=true` のときだけ返す
       parameters:
-        - name: include_content
+        - name: includeContent
           in: query
           required: false
           schema: { type: boolean, default: false }
@@ -424,9 +382,9 @@ paths:
 
         | 解き方 | 中身 |
         |---|---|
-        | `TakeOne` | 候補の 1 つ（`take_version_no`）を今の版にする |
-        | `Merged` | まとめた中身（`merged_content`）を新しい版にする |
-        | `KeepAll` | 候補をすべて別のファイルとして残す（`keep_all` で、候補ごとに新しい相対パスを決める） |
+        | `TakeOne` | 候補の 1 つ（`takeVersionNo`）を今の版にする |
+        | `Merged` | まとめた中身（`mergedContent`）を新しい版にする |
+        | `KeepAll` | 候補をすべて別のファイルとして残す（`keepAll` で、候補ごとに新しい相対パスを決める） |
 
         解いた結果は新しい版になり、`/changes` で各マシンに届く。
       requestBody:
@@ -464,6 +422,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    DeviceIdHeader:
+      name: X-Device-Id
+      in: header
+      required: true
+      description: このマシンの ID（API-DEV04 でもらう）
+      schema: { type: string, format: uuid }
     ConflictId:
       name: conflictId
       in: path
@@ -486,8 +450,13 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: 回数が多すぎる
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     Conflict:
-      description: ほかの人（画面・マシン）が先に更新した（`row_version` が違う）
+      description: ほかの人（画面・マシン）が先に更新した（`rowVersion` が違う）
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -509,11 +478,6 @@ components:
             type: array
             items: { type: string }
 
-    ExternalProvider:
-      type: string
-      enum: [GitHub, EntraId, Google]
-      description: 外部の提供元。最初の版は GitHub だけ
-      default: GitHub
 
     OsType:
       type: string
@@ -528,92 +492,80 @@ components:
       type: string
       enum: [UserGlobal, ProjectMemory, ProjectLocal]
       description: |
-        同期の範囲。`relative_path` の起点が変わる。
+        同期の範囲。`relativePath` の起点が変わる。
         - `UserGlobal`: `~/.claude` からの相対パス（例: `CLAUDE.md`）。リポジトリなし
         - `ProjectMemory`: そのクローンのメモリーのフォルダ（`~/.claude/projects/<フォルダ名>/memory`）からの相対パス（例: `MEMORY.md`）
         - `ProjectLocal`: クローンの場所からの相対パス（例: `CLAUDE.local.md`）
 
     DeviceInfo:
       type: object
-      required: [device_name, os_type, agent_version]
+      required: [deviceName, osType, agentVersion]
       properties:
-        device_name: { type: string, maxLength: 100, description: 既定はホスト名 }
-        os_type: { $ref: "#/components/schemas/OsType" }
-        agent_version: { type: string, maxLength: 50 }
+        deviceName: { type: string, maxLength: 100, description: 既定はホスト名 }
+        osType: { $ref: "#/components/schemas/OsType" }
+        agentVersion: { type: string, maxLength: 50 }
 
-    TokenRequest:
-      oneOf:
-        - $ref: "#/components/schemas/TokenRequestAuthorizationCode"
-        - $ref: "#/components/schemas/TokenRequestDeviceCode"
-        - $ref: "#/components/schemas/TokenRequestRefreshToken"
-      discriminator:
-        propertyName: grant_type
-        mapping:
-          authorization_code: "#/components/schemas/TokenRequestAuthorizationCode"
-          device_code: "#/components/schemas/TokenRequestDeviceCode"
-          refresh_token: "#/components/schemas/TokenRequestRefreshToken"
-    TokenRequestAuthorizationCode:
+    LoginRequest:
       type: object
-      required: [grant_type, code, code_verifier, redirect_uri, device]
+      required: [user, password]
       properties:
-        grant_type: { type: string, const: authorization_code }
-        code: { type: string }
-        code_verifier: { type: string, minLength: 43, maxLength: 128 }
-        redirect_uri: { type: string, format: uri, description: API-AUTH01 で送ったものと同じ }
-        device: { $ref: "#/components/schemas/DeviceInfo" }
-    TokenRequestDeviceCode:
+        user: { type: string, maxLength: 100, description: ログイン ID }
+        password: { type: string, format: password }
+
+    RefreshRequest:
       type: object
-      required: [grant_type, device_code, device]
+      required: [sessionId, refreshToken]
       properties:
-        grant_type: { type: string, const: device_code }
-        device_code: { type: string }
-        device: { $ref: "#/components/schemas/DeviceInfo" }
-    TokenRequestRefreshToken:
+        sessionId: { type: string }
+        refreshToken: { type: string }
+
+    LogoutRequest:
       type: object
-      required: [grant_type, refresh_token]
+      required: [sessionId, refreshToken]
       properties:
-        grant_type: { type: string, const: refresh_token }
-        refresh_token: { type: string }
+        sessionId: { type: string }
+        refreshToken: { type: string }
 
     TokenResponse:
       type: object
-      required: [access_token, token_type, expires_in, refresh_token, device_id]
+      required: [accessToken, expiresInSeconds, refreshToken, refreshTokenExpiresInSeconds, sessionId]
       properties:
-        access_token: { type: string, description: JWT }
-        token_type: { type: string, const: Bearer }
-        expires_in: { type: integer, description: アクセストークンの有効な秒数 }
-        refresh_token: { type: string, description: 次に使うリフレッシュトークン（前のものは使えなくなる） }
-        device_id: { type: string, format: uuid, description: このマシンの ID }
+        accessToken: { type: string, description: JWT }
+        expiresInSeconds: { type: integer, description: アクセストークンの有効な秒数 }
+        refreshToken: { type: string, description: 次に使うリフレッシュトークン（前のものは使えなくなる） }
+        refreshTokenExpiresInSeconds: { type: integer }
+        sessionId: { type: string, description: ログインのセッション。取り直し・ログアウトで使う }
 
-    DeviceCodeResponse:
-      type: object
-      required: [device_code, user_code, verification_uri, expires_in, interval]
-      properties:
-        device_code: { type: string, description: エージェントだけが使う。画面に出さない }
-        user_code: { type: string, description: 画面に出して、利用者に入れてもらうコード（例 ABCD-1234） }
-        verification_uri: { type: string, format: uri }
-        verification_uri_complete: { type: string, format: uri, description: コードを入れ済みの URL }
-        expires_in: { type: integer }
-        interval: { type: integer, description: 問い合わせの間隔（秒） }
+    DeviceRegisterRequest:
+      allOf:
+        - $ref: "#/components/schemas/DeviceInfo"
+        - type: object
+          required: [sessionId]
+          properties:
+            deviceId:
+              type: [string, "null"]
+              format: uuid
+              description: 登録済みのマシンならその ID（ログインし直したとき）。初めては null
+            sessionId: { type: string, description: API-AUTH01 でもらったセッション }
 
     Device:
       type: object
-      required: [device_id, device_name, os_type, agent_version, last_seen_at, is_current, row_version]
+      required: [deviceId, deviceName, osType, agentVersion, lastSeenAt, isCurrent, rowVersion]
       properties:
-        device_id: { type: string, format: uuid }
-        device_name: { type: string }
-        os_type: { $ref: "#/components/schemas/OsType" }
-        agent_version: { type: string }
-        last_seen_at: { type: string, format: date-time }
-        is_current: { type: boolean, description: 呼び出したマシン自身か }
-        row_version: { type: string, format: uuid }
+        deviceId: { type: string, format: uuid }
+        deviceName: { type: string }
+        osType: { $ref: "#/components/schemas/OsType" }
+        agentVersion: { type: string }
+        lastSeenAt: { type: string, format: date-time }
+        isCurrent: { type: boolean, description: 呼び出したマシン自身か }
+        rowVersion: { type: string, format: uuid }
 
     DeviceUpdate:
       type: object
-      required: [device_name, row_version]
+      required: [deviceName, rowVersion]
       properties:
-        device_name: { type: string, minLength: 1, maxLength: 100 }
-        row_version: { type: string, format: uuid }
+        deviceName: { type: string, minLength: 1, maxLength: 100 }
+        rowVersion: { type: string, format: uuid }
 
     ClonesReport:
       type: object
@@ -624,13 +576,13 @@ components:
           items: { $ref: "#/components/schemas/CloneReportItem" }
     CloneReportItem:
       type: object
-      required: [canonical_url, display_url, local_path, memory_folder_name, clone_kind]
+      required: [canonicalUrl, displayUrl, localPath, memoryFolderName, cloneKind]
       properties:
-        canonical_url: { type: string, maxLength: 500, description: そろえた URL（例 github.com/example-org/example-repo） }
-        display_url: { type: string, maxLength: 500, description: 元の書き方の URL（資格情報は伏せる） }
-        local_path: { type: string, maxLength: 1000, description: このマシンでの絶対パス }
-        memory_folder_name: { type: string, maxLength: 500, description: "~/.claude/projects/ の下のフォルダ名" }
-        clone_kind: { $ref: "#/components/schemas/CloneKind" }
+        canonicalUrl: { type: string, maxLength: 500, description: そろえた URL（例 github.com/example-org/example-repo） }
+        displayUrl: { type: string, maxLength: 500, description: 元の書き方の URL（資格情報は伏せる） }
+        localPath: { type: string, maxLength: 1000, description: このマシンでの絶対パス }
+        memoryFolderName: { type: string, maxLength: 500, description: "~/.claude/projects/ の下のフォルダ名" }
+        cloneKind: { $ref: "#/components/schemas/CloneKind" }
     ClonesReportResult:
       type: object
       required: [clones]
@@ -639,68 +591,68 @@ components:
           type: array
           items:
             type: object
-            required: [local_path, repository_id, device_repository_id]
+            required: [localPath, repositoryId, deviceRepositoryId]
             properties:
-              local_path: { type: string }
-              repository_id: { type: string, format: uuid }
-              device_repository_id: { type: string, format: uuid }
+              localPath: { type: string }
+              repositoryId: { type: string, format: uuid }
+              deviceRepositoryId: { type: string, format: uuid }
 
     Repository:
       type: object
-      required: [repository_id, canonical_url, display_url, clones]
+      required: [repositoryId, canonicalUrl, displayUrl, clones]
       properties:
-        repository_id: { type: string, format: uuid }
-        canonical_url: { type: string }
-        display_url: { type: string }
+        repositoryId: { type: string, format: uuid }
+        canonicalUrl: { type: string }
+        displayUrl: { type: string }
         clones:
           type: array
           description: このリポジトリのクローン（マシンごと。無いマシンは載らない）
           items:
             type: object
-            required: [device_repository_id, device_id, device_name, local_path, clone_kind, last_seen_at]
+            required: [deviceRepositoryId, deviceId, deviceName, localPath, cloneKind, lastSeenAt]
             properties:
-              device_repository_id: { type: string, format: uuid }
-              device_id: { type: string, format: uuid }
-              device_name: { type: string }
-              local_path: { type: string }
-              memory_folder_name: { type: string }
-              clone_kind: { $ref: "#/components/schemas/CloneKind" }
-              last_seen_at: { type: string, format: date-time }
+              deviceRepositoryId: { type: string, format: uuid }
+              deviceId: { type: string, format: uuid }
+              deviceName: { type: string }
+              localPath: { type: string }
+              memoryFolderName: { type: string }
+              cloneKind: { $ref: "#/components/schemas/CloneKind" }
+              lastSeenAt: { type: string, format: date-time }
 
     FileContent:
       type: object
-      required: [content_hash, content_size, is_text]
-      description: ファイルの中身。テキストなら `text`、そうでなければ `binary_base64`
+      required: [contentHash, contentSize, isText]
+      description: ファイルの中身。テキストなら `text`、そうでなければ `binaryBase64`
       properties:
-        content_hash: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256（テキストは LF・UTF-8・BOM なしにそろえたあと） }
-        content_size: { type: integer, format: int64, description: バイト数 }
-        is_text: { type: boolean }
+        contentHash: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256（テキストは LF・UTF-8・BOM なしにそろえたあと） }
+        contentSize: { type: integer, format: int64, description: バイト数 }
+        isText: { type: boolean }
         text: { type: string, description: UTF-8・改行は LF・BOM なし }
-        binary_base64: { type: string, contentEncoding: base64 }
+        binaryBase64: { type: string, contentEncoding: base64 }
 
     FileRef:
       type: object
-      required: [sync_scope, relative_path]
+      required: [syncScope, relativePath]
       properties:
-        sync_scope: { $ref: "#/components/schemas/SyncScope" }
-        repository_id:
+        syncScope: { $ref: "#/components/schemas/SyncScope" }
+        repositoryId:
           type: [string, "null"]
           format: uuid
           description: "`UserGlobal` のときは null"
-        relative_path: { type: string, maxLength: 1000, description: 区切りは / }
+        relativePath: { type: string, maxLength: 1000, description: 区切りは / }
 
     Change:
       allOf:
         - $ref: "#/components/schemas/FileRef"
         - type: object
-          required: [change_seq, sync_file_id, version_no, base_version_no, is_tombstone, device_id]
+          required: [changeSeq, syncFileId, versionNo, baseVersionNo, isTombstone, deviceId]
           properties:
-            change_seq: { type: integer, format: int64 }
-            sync_file_id: { type: string, format: uuid }
-            version_no: { type: integer }
-            base_version_no: { type: integer }
-            is_tombstone: { type: boolean, description: true なら、ファイルを消した }
-            device_id: { type: string, format: uuid, description: 送ったマシン }
+            changeSeq: { type: integer, format: int64 }
+            syncFileId: { type: string, format: uuid }
+            versionNo: { type: integer }
+            baseVersionNo: { type: integer }
+            isTombstone: { type: boolean, description: true なら、ファイルを消した }
+            deviceId: { type: string, format: uuid, description: 送ったマシン }
             content:
               oneOf:
                 - $ref: "#/components/schemas/FileContent"
@@ -708,13 +660,13 @@ components:
 
     ChangesResponse:
       type: object
-      required: [changes, next_since, has_more]
+      required: [changes, nextSince, hasMore]
       properties:
         changes:
           type: array
           items: { $ref: "#/components/schemas/Change" }
-        next_since: { type: integer, format: int64, description: 次に `since` に入れる値 }
-        has_more: { type: boolean }
+        nextSince: { type: integer, format: int64, description: 次に `since` に入れる値 }
+        hasMore: { type: boolean }
 
     UploadRequest:
       type: object
@@ -728,16 +680,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/FileRef"
         - type: object
-          required: [client_ref, base_version_no, is_tombstone]
+          required: [clientRef, baseVersionNo, isTombstone]
           properties:
-            client_ref: { type: string, maxLength: 100, description: エージェントが付ける目印。結果に同じ値が返る }
-            base_version_no: { type: integer, minimum: 0, description: どの版をもとに書き換えたか。0 は新しく作った（このマシンでは初めて） }
-            is_tombstone: { type: boolean }
+            clientRef: { type: string, maxLength: 100, description: エージェントが付ける目印。結果に同じ値が返る }
+            baseVersionNo: { type: integer, minimum: 0, description: どの版をもとに書き換えたか。0 は新しく作った（このマシンでは初めて） }
+            isTombstone: { type: boolean }
             content:
               oneOf:
                 - $ref: "#/components/schemas/FileContent"
                 - type: "null"
-              description: "`is_tombstone` が true なら null"
+              description: "`isTombstone` が true なら null"
 
     UploadResponse:
       type: object
@@ -748,15 +700,15 @@ components:
           items: { $ref: "#/components/schemas/UploadResult" }
     UploadResult:
       type: object
-      required: [client_ref, outcome, sync_file_id, current_version_no]
+      required: [clientRef, outcome, syncFileId, currentVersionNo]
       properties:
-        client_ref: { type: string }
+        clientRef: { type: string }
         outcome: { type: string, enum: [Accepted, Identical, Conflict] }
-        sync_file_id: { type: string, format: uuid }
-        version_no: { type: integer, description: "送った版の版番号（`Identical` では無い）" }
-        change_seq: { type: integer, format: int64, description: "`Accepted` のときの通し番号" }
-        current_version_no: { type: integer, description: 今の版番号 }
-        conflict_id: { type: string, format: uuid, description: "`Conflict` のとき" }
+        syncFileId: { type: string, format: uuid }
+        versionNo: { type: integer, description: "送った版の版番号（`Identical` では無い）" }
+        changeSeq: { type: integer, format: int64, description: "`Accepted` のときの通し番号" }
+        currentVersionNo: { type: integer, description: 今の版番号 }
+        conflictId: { type: string, format: uuid, description: "`Conflict` のとき" }
 
     AppliedRequest:
       type: object
@@ -766,27 +718,27 @@ components:
           type: array
           items:
             type: object
-            required: [sync_file_id, applied_version_no]
+            required: [syncFileId, appliedVersionNo]
             properties:
-              sync_file_id: { type: string, format: uuid }
-              device_repository_id:
+              syncFileId: { type: string, format: uuid }
+              deviceRepositoryId:
                 type: [string, "null"]
                 format: uuid
                 description: ユーザー全体のファイルは null
-              applied_version_no: { type: integer }
+              appliedVersionNo: { type: integer }
 
     FileVersion:
       type: object
-      required: [version_no, base_version_no, is_tombstone, device_id, device_name, created_at]
+      required: [versionNo, baseVersionNo, isTombstone, deviceId, deviceName, createdAt]
       properties:
-        file_version_id: { type: string, format: uuid }
-        version_no: { type: integer }
-        base_version_no: { type: integer }
-        is_tombstone: { type: boolean }
-        is_current: { type: boolean, description: 今の版か }
-        device_id: { type: string, format: uuid }
-        device_name: { type: string }
-        created_at: { type: string, format: date-time }
+        fileVersionId: { type: string, format: uuid }
+        versionNo: { type: integer }
+        baseVersionNo: { type: integer }
+        isTombstone: { type: boolean }
+        isCurrent: { type: boolean, description: 今の版か }
+        deviceId: { type: string, format: uuid }
+        deviceName: { type: string }
+        createdAt: { type: string, format: date-time }
         content:
           oneOf:
             - $ref: "#/components/schemas/FileContent"
@@ -796,10 +748,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/FileRef"
         - type: object
-          required: [sync_file_id, current_version_no, versions]
+          required: [syncFileId, currentVersionNo, versions]
           properties:
-            sync_file_id: { type: string, format: uuid }
-            current_version_no: { type: integer }
+            syncFileId: { type: string, format: uuid }
+            currentVersionNo: { type: integer }
             versions:
               type: array
               items: { $ref: "#/components/schemas/FileVersion" }
@@ -808,49 +760,49 @@ components:
       allOf:
         - $ref: "#/components/schemas/FileRef"
         - type: object
-          required: [conflict_id, sync_file_id, conflict_kind, detected_at, candidates, row_version]
+          required: [conflictId, syncFileId, conflictKind, detectedAt, candidates, rowVersion]
           properties:
-            conflict_id: { type: string, format: uuid }
-            sync_file_id: { type: string, format: uuid }
-            conflict_kind: { type: string, enum: [InitialMerge, Concurrent] }
-            detected_at: { type: string, format: date-time }
+            conflictId: { type: string, format: uuid }
+            syncFileId: { type: string, format: uuid }
+            conflictKind: { type: string, enum: [InitialMerge, Concurrent] }
+            detectedAt: { type: string, format: date-time }
             resolution:
               type: [string, "null"]
               enum: [KeepAll, TakeOne, Merged, null]
               description: 解いていなければ null
-            result_version_no: { type: [integer, "null"] }
-            resolved_device_id:
+            resultVersionNo: { type: [integer, "null"] }
+            resolvedDeviceId:
               type: [string, "null"]
               format: uuid
               description: サーバーの画面で解いたときは null
-            resolved_at: { type: [string, "null"], format: date-time }
+            resolvedAt: { type: [string, "null"], format: date-time }
             candidates:
               type: array
               description: ぶつかった版。一覧では中身を含めない
               items: { $ref: "#/components/schemas/FileVersion" }
-            row_version: { type: string, format: uuid }
+            rowVersion: { type: string, format: uuid }
 
     ResolveRequest:
       type: object
-      required: [resolution, row_version]
+      required: [resolution, rowVersion]
       properties:
         resolution: { type: string, enum: [KeepAll, TakeOne, Merged] }
-        take_version_no: { type: integer, description: "`TakeOne` のとき" }
-        merged_content: { $ref: "#/components/schemas/FileContent" }
-        keep_all:
+        takeVersionNo: { type: integer, description: "`TakeOne` のとき" }
+        mergedContent: { $ref: "#/components/schemas/FileContent" }
+        keepAll:
           type: array
           description: "`KeepAll` のとき。候補ごとに、残すファイルの相対パス（1 つは元のパスのままでよい）"
           items:
             type: object
-            required: [version_no, relative_path]
+            required: [versionNo, relativePath]
             properties:
-              version_no: { type: integer }
-              relative_path: { type: string, maxLength: 1000 }
-        row_version: { type: string, format: uuid }
+              versionNo: { type: integer }
+              relativePath: { type: string, maxLength: 1000 }
+        rowVersion: { type: string, format: uuid }
       allOf:
         - if: { properties: { resolution: { const: TakeOne } } }
-          then: { required: [take_version_no] }
+          then: { required: [takeVersionNo] }
         - if: { properties: { resolution: { const: Merged } } }
-          then: { required: [merged_content] }
+          then: { required: [mergedContent] }
         - if: { properties: { resolution: { const: KeepAll } } }
-          then: { required: [keep_all] }
+          then: { required: [keepAll] }
