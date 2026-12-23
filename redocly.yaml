@@ -1,0 +1,10 @@
+# OpenAPI（api/openapi.yaml）の lint の設定。`npx @redocly/cli lint api/openapi.yaml`
+extends:
+  - recommended
+rules:
+  # ログインの API（API-AUTH01・AUTH02）はブラウザを 302 で転送するだけで、2XX を返さない
+  operation-2xx-response: off
+  # 接続先はエージェントの設定で変えるので、servers は例と開発用だけを載せる
+  no-server-example.com: off
+  # ResolveRequest の if/then の required は、外側の properties で定義した項目を指している（ルールが if/then の中だけを見るための誤検知）
+  no-required-schema-properties-undefined: off
