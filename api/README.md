@@ -2,7 +2,9 @@
 
 エージェントとサーバーの約束（[`openapi.yaml`](openapi.yaml)。OpenAPI 3.1）。
 
-- エージェントが話す相手はサーバーだけ。GitHub などの外部の提供元とやりとりするのはサーバー
+- ログインは ID とパスワード（nslib の JWT）。外部の提供元（GitHub・Google など）でのログインは、あとで足す。そのときもエージェントが話す相手はサーバーだけ
+- ログインのあとは `Authorization: Bearer <JWT>` と `X-Device-Id: <このマシンの ID>` を付けて呼ぶ
+- 項目名は camelCase
 - サーバーの中身（処理の順・DB）はここには書かない。この定義に合わせて作る
 - エージェントは、この定義から作った模擬のサーバーでビルド・テストできるようにする
 
@@ -10,11 +12,10 @@
 
 | API-ID | メソッドとパス | 中身 | 使う人 |
 |---|---|---|---|
-| API-AUTH01 | `GET /auth/login` | ログインを始める（ブラウザで開く。PKCE） | エージェント（ブラウザ） |
-| API-AUTH02 | `GET /auth/callback/{provider}` | 外部の提供元から戻る | 外部の提供元 |
-| API-AUTH03 | `POST /auth/device/code` | デバイスコードをもらう（画面の無いマシン） | エージェント |
-| API-AUTH04 | `POST /auth/token` | トークンをもらう（code・デバイスコード・リフレッシュ） | エージェント |
-| API-AUTH05 | `POST /auth/logout` | ログアウト | エージェント |
+| API-AUTH01 | `POST /auth/login` | ログイン（ID とパスワード） | エージェント・画面 |
+| API-AUTH02 | `POST /auth/refresh` | トークンを取り直す | エージェント・画面 |
+| API-AUTH03 | `POST /auth/logout` | ログアウト | エージェント・画面 |
+| API-DEV04 | `POST /devices` | このマシンを登録する（ログインのあと） | エージェント |
 | API-DEV01 | `GET /devices` | マシンの一覧 | 画面 |
 | API-DEV02 | `PATCH /devices/{deviceId}` | マシンの名前を変える | 画面 |
 | API-DEV03 | `DELETE /devices/{deviceId}` | マシンを止める | 画面 |
@@ -36,6 +37,8 @@
 sequenceDiagram
   participant A as エージェント
   participant S as サーバー
+  A->>S: POST /auth/login（ID とパスワード）
+  A->>S: POST /devices（このマシンを登録）
   A->>S: PUT /devices/me/clones（このマシンのクローン）
   loop 常駐
     A->>S: GET /changes?since=N（ほかのマシンの変更）
@@ -47,9 +50,9 @@ sequenceDiagram
   end
 ```
 
-- 送るときは、どの版をもとに書き換えたか（`base_version_no`）を付ける。今の版と違えば、ぶつかり（`Conflict`）になる
-- 初めて同期するマシンは `base_version_no` を 0 で送る。サーバーに中身の違う同じファイルがあれば、最初の合流のぶつかりになる
-- 消したファイルは、消した印（`is_tombstone`）の版で伝える
+- 送るときは、どの版をもとに書き換えたか（`baseVersionNo`）を付ける。今の版と違えば、ぶつかり（`Conflict`）になる
+- 初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーに中身の違う同じファイルがあれば、最初の合流のぶつかりになる
+- 消したファイルは、消した印（`isTombstone`）の版で伝える
 
 ## lint
 
