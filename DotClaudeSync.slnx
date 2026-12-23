@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DotClaudeSync.Agent/DotClaudeSync.Agent.csproj" />
+    <Project Path="src/DotClaudeSync.Core/DotClaudeSync.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DotClaudeSync.Core.Tests/DotClaudeSync.Core.Tests.csproj" />
+  </Folder>
+</Solution>
