@@ -56,7 +56,7 @@ public sealed class SecretFileTokenStore(ISecretFile file) : ITokenStore
         catch (JsonException ex)
         {
             // Do not include the content: it holds tokens.
-            throw new InvalidDataException($"The token file is broken: {File.Path}. Run `dotclaude-sync login` again.", ex);
+            throw new InvalidDataException($"トークンのファイルが壊れています: {File.Path}。`dotclaude-sync login` をやり直してください。", ex);
         }
     }
 

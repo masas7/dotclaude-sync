@@ -22,7 +22,7 @@ internal static class AuthCommands
 
         for (var i = 0; i < args.Length; i++)
         {
-            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} には値が必要です。");
 
             try
             {
@@ -41,10 +41,10 @@ internal static class AuthCommands
                         passwordFromStdin = true;
                         break;
                     case "--password" or "-p":
-                        Console.Error.WriteLine("The password is not accepted on the command line (it would end up in the shell history and process list). Use the prompt or --password-stdin.");
+                        Console.Error.WriteLine("パスワードはコマンドラインでは受け付けません（シェルの履歴やプロセスの一覧に残るため）。入力を求められたときに入れるか、--password-stdin を使ってください。");
                         return 1;
                     default:
-                        Console.Error.WriteLine($"Unknown option: {args[i]}");
+                        Console.Error.WriteLine($"知らないオプションです: {args[i]}");
                         return 1;
                 }
             }
@@ -63,19 +63,19 @@ internal static class AuthCommands
         server ??= settings.ServerUrl;
         if (server is null)
         {
-            Console.Error.WriteLine("No server yet. Use --server <url> (the API base URL, e.g. https://sync.example.com/api/v1).");
+            Console.Error.WriteLine("接続先がまだ決まっていません。--server <url> で API のベースの URL を指定してください（例: https://sync.example.com/api/v1）。");
             return 1;
         }
 
         if (!DotClaudeSyncApiClient.TryParseBaseUrl(server, out var baseUrl))
         {
-            Console.Error.WriteLine($"Not a valid http(s) URL: {server}");
+            Console.Error.WriteLine($"http(s) の URL として正しくありません: {server}");
             return 1;
         }
 
         if (baseUrl.Scheme == Uri.UriSchemeHttp && !baseUrl.IsLoopback)
         {
-            Console.Error.WriteLine("Warning: the server URL is plain http; the password and tokens are sent unencrypted.");
+            Console.Error.WriteLine("警告: 接続先の URL が http のため、パスワードとトークンが暗号化されずに送られます。");
         }
 
         // A device ID only means something to the server that issued it.
@@ -98,7 +98,7 @@ internal static class AuthCommands
 
         if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(password))
         {
-            Console.Error.WriteLine("The user and the password must not be empty.");
+            Console.Error.WriteLine("ユーザーとパスワードは空にできません。");
             return 1;
         }
 
@@ -113,18 +113,18 @@ internal static class AuthCommands
         }
         catch (ApiProblemException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
-            Console.Error.WriteLine("Login failed: wrong user or password.");
+            Console.Error.WriteLine("ログインできませんでした: ユーザーかパスワードが違います。");
             return 1;
         }
         catch (ApiProblemException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            var wait = ex.RetryAfter is { } r ? $" Try again in {Math.Ceiling(r.TotalSeconds)} s." : " Wait a while and try again.";
-            Console.Error.WriteLine("Login failed: too many attempts." + wait);
+            var wait = ex.RetryAfter is { } r ? $"{Math.Ceiling(r.TotalSeconds)} 秒後にやり直してください。" : "しばらく待ってからやり直してください。";
+            Console.Error.WriteLine("ログインできませんでした: 試行の回数が多すぎます。" + wait);
             return 1;
         }
         catch (Exception ex) when (IsReportable(ex))
         {
-            Console.Error.WriteLine($"Login failed: {ex.Message}");
+            Console.Error.WriteLine($"ログインできませんでした: {Explain(ex)}");
             return 1;
         }
         finally
@@ -143,14 +143,14 @@ internal static class AuthCommands
             catch (ApiProblemException ex) when (ex.StatusCode == HttpStatusCode.NotFound && client.DeviceId is not null)
             {
                 // The saved machine was removed on the server (e.g. stopped from the web UI): register anew.
-                Console.Error.WriteLine("The saved device is not known to the server any more; registering this machine as a new device.");
+                Console.Error.WriteLine("保存していたマシンがサーバーにありません。このマシンを新しく登録します。");
                 client.DeviceId = null;
                 device = await client.RegisterDeviceAsync(info, cts.Token);
             }
         }
         catch (Exception ex) when (IsReportable(ex))
         {
-            Console.Error.WriteLine($"Logged in, but registering this machine failed: {ex.Message}");
+            Console.Error.WriteLine($"ログインはできましたが、このマシンを登録できませんでした: {Explain(ex)}");
 
             // A session without a device is of no use to the agent: give it back.
             await TryLogoutAsync(client);
@@ -159,8 +159,8 @@ internal static class AuthCommands
 
         settingsStore.Save(settings with { ServerUrl = baseUrl.ToString(), DeviceId = device.DeviceId });
 
-        Console.WriteLine($"Logged in to {baseUrl} as {user}.");
-        Console.WriteLine($"This machine: {device.DeviceName} ({device.DeviceId})");
+        Console.WriteLine($"ログインしました: {baseUrl}（{user}）");
+        Console.WriteLine($"このマシン: {device.DeviceName}（{device.DeviceId}）");
         return 0;
     }
 
@@ -170,7 +170,7 @@ internal static class AuthCommands
     {
         if (args.Length > 0)
         {
-            Console.Error.WriteLine($"Unknown option: {args[0]}");
+            Console.Error.WriteLine($"知らないオプションです: {args[0]}");
             return 1;
         }
 
@@ -191,7 +191,7 @@ internal static class AuthCommands
         if (tokens is null)
         {
             tokenStore.Clear();
-            Console.WriteLine("Not logged in.");
+            Console.WriteLine("ログインしていません。");
             return 0;
         }
 
@@ -201,13 +201,13 @@ internal static class AuthCommands
             var client = new DotClaudeSyncApiClient(http, baseUrl, tokenStore) { DeviceId = settings.DeviceId };
             if (!await TryLogoutAsync(client))
             {
-                Console.Error.WriteLine("Could not revoke the session on the server; the local tokens are deleted anyway.");
+                Console.Error.WriteLine("サーバーのセッションを取り消せませんでした。手元のトークンは消します。");
             }
         }
 
         // LogoutAsync clears the tokens itself; this covers the "no server URL" case too.
         tokenStore.Clear();
-        Console.WriteLine("Logged out.");
+        Console.WriteLine("ログアウトしました。");
         return 0;
     }
 
@@ -217,7 +217,7 @@ internal static class AuthCommands
     {
         if (args.Length > 0)
         {
-            Console.Error.WriteLine($"Unknown option: {args[0]}");
+            Console.Error.WriteLine($"知らないオプションです: {args[0]}");
             return 1;
         }
 
@@ -237,22 +237,25 @@ internal static class AuthCommands
         }
 
         var now = DateTimeOffset.Now;
-        Console.WriteLine($"Config folder  {configDir}");
-        Console.WriteLine($"Server         {settings.ServerUrl ?? "(not set)"}");
-        Console.WriteLine($"Device ID      {settings.DeviceId ?? "(not registered)"}");
+        Row("設定フォルダー", configDir);
+        Row("接続先", settings.ServerUrl ?? "（未設定）");
+        Row("マシン ID", settings.DeviceId ?? "（未登録）");
 
         if (tokens is null)
         {
-            Console.WriteLine($"Logged in      no{(tokenProblem is null ? string.Empty : $" ({tokenProblem})")}");
+            Row("ログイン", $"いいえ{(tokenProblem is null ? string.Empty : $"（{tokenProblem}）")}");
             return 0;
         }
 
         var sessionUsable = tokens.RefreshTokenExpiresAt > now;
-        Console.WriteLine($"Logged in      {(sessionUsable ? "yes" : "no (session expired; run `dotclaude-sync login`)")}");
-        Console.WriteLine($"Access token   expires {Describe(tokens.AccessTokenExpiresAt, now)}");
-        Console.WriteLine($"Session        expires {Describe(tokens.RefreshTokenExpiresAt, now)}");
-        Console.WriteLine($"Token file     {secretFile.Path} ({secretFile.Protection})");
+        Row("ログイン", sessionUsable ? "はい" : "いいえ（セッションの期限切れ。`dotclaude-sync login` を実行してください）");
+        Row("アクセストークン", $"期限 {Describe(tokens.AccessTokenExpiresAt, now)}");
+        Row("セッション", $"期限 {Describe(tokens.RefreshTokenExpiresAt, now)}");
+        Row("トークンファイル", $"{secretFile.Path}（{secretFile.Protection}）");
         return 0;
+
+        // The longest label is 8 full-width characters (16 columns); two spaces after it.
+        static void Row(string label, string value) => Console.WriteLine($"{DisplayWidth.PadRight(label, 18)}{value}");
     }
 
     // ---- helpers -----------------------------------------------------------------------------
@@ -260,12 +263,12 @@ internal static class AuthCommands
     private static string Describe(DateTimeOffset at, DateTimeOffset now)
     {
         var local = at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz");
-        return at <= now ? $"{local} (expired)" : $"{local} (in {FormatSpan(at - now)})";
+        return at <= now ? $"{local}（期限切れ）" : $"{local}（あと {FormatSpan(at - now)}）";
     }
 
     private static string FormatSpan(TimeSpan span) => span.TotalDays >= 1
-        ? $"{(int)span.TotalDays} d {span.Hours} h"
-        : span.TotalHours >= 1 ? $"{(int)span.TotalHours} h {span.Minutes} min" : $"{(int)Math.Ceiling(span.TotalMinutes)} min";
+        ? $"{(int)span.TotalDays} 日 {span.Hours} 時間"
+        : span.TotalHours >= 1 ? $"{(int)span.TotalHours} 時間 {span.Minutes} 分" : $"{(int)Math.Ceiling(span.TotalMinutes)} 分";
 
     private static async Task<bool> TryLogoutAsync(DotClaudeSyncApiClient client)
     {
@@ -280,6 +283,14 @@ internal static class AuthCommands
             return false;
         }
     }
+
+    /// <summary>A message for the screen; .NET's own network messages are English, so they get a Japanese lead.</summary>
+    private static string Explain(Exception ex) => ex switch
+    {
+        TaskCanceledException => "サーバーから応答がありませんでした（時間切れか中止）。",
+        HttpRequestException => $"サーバーに接続できませんでした（{ex.Message}）",
+        _ => ex.Message,
+    };
 
     private static bool IsReportable(Exception ex) => ex is ApiProblemException or LoginRequiredException
         or HttpRequestException or TaskCanceledException or InvalidDataException or IOException or UnauthorizedAccessException;
@@ -305,7 +316,7 @@ internal static class AuthCommands
     private static OsType CurrentOsType() =>
         OperatingSystem.IsWindows() ? OsType.Windows
         : OperatingSystem.IsLinux() ? OsType.Linux
-        : throw new PlatformNotSupportedException("Only Windows and Linux are supported.");
+        : throw new PlatformNotSupportedException("対応している OS は Windows と Linux だけです。");
 
     internal static string AgentVersion()
     {
@@ -319,10 +330,10 @@ internal static class AuthCommands
     {
         if (Console.IsInputRedirected)
         {
-            throw new InvalidOperationException("Input is redirected: pass the user with --user.");
+            throw new InvalidOperationException("入力がリダイレクトされています。ユーザーは --user で指定してください。");
         }
 
-        Console.Error.Write("User: ");
+        Console.Error.Write("ユーザー: ");
         return Console.ReadLine()?.Trim() ?? string.Empty;
     }
 
@@ -331,10 +342,11 @@ internal static class AuthCommands
     {
         if (!Console.IsInputRedirected)
         {
-            throw new InvalidOperationException("--password-stdin needs the password piped into stdin.");
+            throw new InvalidOperationException("--password-stdin を使うときは、パスワードを標準入力にパイプで渡してください。");
         }
 
-        return Console.In.ReadLine() ?? string.Empty;
+        // A BOM can come first when the caller's shell writes UTF-8 with a preamble.
+        return (Console.In.ReadLine() ?? string.Empty).TrimStart('\uFEFF');
     }
 
     /// <summary>Reads the password from the console without echoing it.</summary>
@@ -342,10 +354,10 @@ internal static class AuthCommands
     {
         if (Console.IsInputRedirected)
         {
-            throw new InvalidOperationException("Input is redirected: use --password-stdin to pass the password.");
+            throw new InvalidOperationException("入力がリダイレクトされています。パスワードは --password-stdin で渡してください。");
         }
 
-        Console.Error.Write("Password: ");
+        Console.Error.Write("パスワード: ");
         var sb = new StringBuilder();
         while (true)
         {

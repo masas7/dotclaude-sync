@@ -36,7 +36,7 @@ public sealed class SettingsStore(string configDir)
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"The settings file is broken: {Path} ({ex.Message})", ex);
+            throw new InvalidDataException($"設定ファイルが壊れています: {Path}（{ex.Message}）", ex);
         }
     }
 

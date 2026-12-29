@@ -60,7 +60,7 @@ public sealed class DpapiSecretFile(string path) : ISecretFile
 
     public string Path { get; } = System.IO.Path.GetFullPath(path);
 
-    public string Protection => "DPAPI (current user)";
+    public string Protection => "DPAPI、現在のユーザー";
 
     public byte[]? Read()
     {
@@ -76,7 +76,7 @@ public sealed class DpapiSecretFile(string path) : ISecretFile
         catch (CryptographicException ex)
         {
             throw new InvalidDataException(
-                $"The token file cannot be decrypted (made by another user or machine?): {Path}. Run `dotclaude-sync login` again.", ex);
+                $"トークンのファイルを復号できません（別のユーザーかマシンで作られた可能性があります）: {Path}。`dotclaude-sync login` をやり直してください。", ex);
         }
     }
 
@@ -104,7 +104,7 @@ public sealed class OwnerOnlySecretFile(string path) : ISecretFile
 
     public string Path { get; } = System.IO.Path.GetFullPath(path);
 
-    public string Protection => "file mode 0600";
+    public string Protection => "ファイルのモード 0600";
 
     public byte[]? Read() => File.Exists(Path) ? File.ReadAllBytes(Path) : null;
 

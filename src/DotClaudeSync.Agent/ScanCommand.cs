@@ -19,7 +19,7 @@ internal static class ScanCommand
             {
                 if (i + 1 >= args.Length)
                 {
-                    throw new ArgumentException($"{args[i]} needs a value");
+                    throw new ArgumentException($"{args[i]} には値が必要です。");
                 }
 
                 return args[++i];
@@ -39,7 +39,7 @@ internal static class ScanCommand
                         jsonPath = Next();
                         break;
                     default:
-                        Console.Error.WriteLine($"Unknown option: {args[i]}");
+                        Console.Error.WriteLine($"知らないオプションです: {args[i]}");
                         return 1;
                 }
             }
@@ -60,7 +60,7 @@ internal static class ScanCommand
         };
 
         var roots = options.Roots.Count > 0 ? options.Roots : CloneScanner.DefaultRoots().ToList();
-        Console.Error.WriteLine($"Scanning {string.Join(", ", roots)} ... (Ctrl+C to stop)");
+        Console.Error.WriteLine($"探しています: {string.Join(", ", roots)} …（Ctrl+C で中止）");
 
         var result = CloneScanner.Scan(options, cts.Token);
         var groups = CloneGrouping.Group(result.Clones);
@@ -72,7 +72,7 @@ internal static class ScanCommand
         {
             var doc = JsonReport.Build(result, groups, summary);
             File.WriteAllText(jsonPath, JsonSerializer.Serialize(doc, JsonReport.Options));
-            Console.WriteLine($"JSON written to {Path.GetFullPath(jsonPath)}");
+            Console.WriteLine($"JSON を書き出しました: {Path.GetFullPath(jsonPath)}");
         }
 
         if (result.Cancelled)
@@ -91,7 +91,7 @@ internal static class TextReport
     {
         var hosted = groups.Where(g => g.KeyKind == RemoteKeyKind.Hosted).ToList();
         w.WriteLine();
-        w.WriteLine($"== Repositories by remote ({hosted.Count} keys) ==");
+        w.WriteLine($"== リモートごとのリポジトリ（キー {hosted.Count} 件） ==");
         foreach (var g in hosted)
         {
             WriteGroup(w, g);
@@ -101,7 +101,7 @@ internal static class TextReport
         if (local.Count > 0)
         {
             w.WriteLine();
-            w.WriteLine($"== Remote is a local path ({local.Count}) ==");
+            w.WriteLine($"== リモートがローカルのパス（{local.Count} 件） ==");
             foreach (var g in local)
             {
                 WriteGroup(w, g);
@@ -114,7 +114,7 @@ internal static class TextReport
         if (unparsable.Count > 0)
         {
             w.WriteLine();
-            w.WriteLine($"== Unparsable remote URLs ({unparsable.Count}) ==");
+            w.WriteLine($"== 解釈できないリモートの URL（{unparsable.Count} 件） ==");
             foreach (var (c, r) in unparsable)
             {
                 w.WriteLine($"  {r.Url}  [{r.Name}] ({r.Normalized.Reason})");
@@ -126,7 +126,7 @@ internal static class TextReport
         if (localOnly.Count > 0)
         {
             w.WriteLine();
-            w.WriteLine($"== No remote (local only) ({localOnly.Count}) ==");
+            w.WriteLine($"== リモートなし（ローカルだけ）（{localOnly.Count} 件） ==");
             foreach (var c in localOnly)
             {
                 w.WriteLine($"  {KindLabel(c.Kind),-10} {c.Path}");
@@ -137,7 +137,7 @@ internal static class TextReport
         if (broken.Count > 0)
         {
             w.WriteLine();
-            w.WriteLine($"== Could not read ({broken.Count}) ==");
+            w.WriteLine($"== 読めなかったもの（{broken.Count} 件） ==");
             foreach (var c in broken)
             {
                 w.WriteLine($"  {KindLabel(c.Kind),-10} {c.Path}  ({c.Error})");
@@ -147,7 +147,7 @@ internal static class TextReport
         if (result.MissingRoots.Count > 0)
         {
             w.WriteLine();
-            w.WriteLine("== Roots not found ==");
+            w.WriteLine("== 見つからなかった探索フォルダー ==");
             foreach (var r in result.MissingRoots)
             {
                 w.WriteLine($"  {r}");
@@ -156,25 +156,35 @@ internal static class TextReport
 
         var st = result.Stats;
         w.WriteLine();
-        w.WriteLine("== Summary ==");
-        w.WriteLine($"  working folders     {s.WorkingFolders}");
-        w.WriteLine($"    clones            {s.Clones}");
-        w.WriteLine($"    worktrees         {s.Worktrees}");
-        w.WriteLine($"    submodules        {s.Submodules}");
-        w.WriteLine($"    separate gitdir   {s.SeparateGitDirs}");
-        w.WriteLine($"  repository keys     {s.Keys} ({s.KeysWithMoreThanOneClone} with more than one working folder)");
-        w.WriteLine($"  local only          {s.LocalOnly}");
-        w.WriteLine($"  multiple remotes    {s.MultipleRemotes}");
-        w.WriteLine($"  local-path remotes  {s.LocalPathRemotes}");
-        w.WriteLine($"  unparsable URLs     {s.UnparsableUrls}");
-        w.WriteLine($"  could not read      {s.Broken}");
-        w.WriteLine($"  folders visited     {st.DirectoriesVisited}");
-        w.WriteLine($"  access denied       {st.AccessDenied}");
-        w.WriteLine($"  other errors        {st.OtherErrors}");
-        w.WriteLine($"  links not followed  {st.ReparsePointsSkipped}");
-        w.WriteLine($"  skipped by name     {st.SkippedByName}");
-        w.WriteLine($"  missing roots       {result.MissingRoots.Count}");
-        w.WriteLine($"  elapsed             {result.Elapsed.TotalSeconds:F1} s{(result.Cancelled ? " (cancelled)" : string.Empty)}");
+        w.WriteLine("== まとめ ==");
+        Row(w, 1, "作業フォルダー", $"{s.WorkingFolders}");
+        Row(w, 2, "クローン", $"{s.Clones}");
+        Row(w, 2, "ワークツリー", $"{s.Worktrees}");
+        Row(w, 2, "サブモジュール", $"{s.Submodules}");
+        Row(w, 2, "gitdir が別の場所", $"{s.SeparateGitDirs}");
+        Row(w, 1, "リポジトリのキー", $"{s.Keys}（うち作業フォルダーが複数: {s.KeysWithMoreThanOneClone}）");
+        Row(w, 1, "ローカルだけ", $"{s.LocalOnly}");
+        Row(w, 1, "リモートが複数", $"{s.MultipleRemotes}");
+        Row(w, 1, "リモートがローカルのパス", $"{s.LocalPathRemotes}");
+        Row(w, 1, "解釈できない URL", $"{s.UnparsableUrls}");
+        Row(w, 1, "読めなかったもの", $"{s.Broken}");
+        Row(w, 1, "見たフォルダー", $"{st.DirectoriesVisited}");
+        Row(w, 1, "アクセス拒否", $"{st.AccessDenied}");
+        Row(w, 1, "その他のエラー", $"{st.OtherErrors}");
+        Row(w, 1, "たどらなかったリンク", $"{st.ReparsePointsSkipped}");
+        Row(w, 1, "名前で飛ばしたもの", $"{st.SkippedByName}");
+        Row(w, 1, "見つからなかった探索フォルダー", $"{result.MissingRoots.Count}");
+        Row(w, 1, "かかった時間", $"{result.Elapsed.TotalSeconds:F1} 秒{(result.Cancelled ? "（中止）" : string.Empty)}");
+    }
+
+    // The longest label (15 full-width characters) plus its indent and two spaces.
+    private const int LabelColumn = 34;
+
+    /// <summary>A summary line; values start at the same column whatever the label's width.</summary>
+    private static void Row(TextWriter w, int level, string label, string value)
+    {
+        var indent = new string(' ', level * 2);
+        w.WriteLine($"{indent}{DisplayWidth.PadRight(label, LabelColumn - indent.Length)}{value}");
     }
 
     private static void WriteGroup(TextWriter w, CloneGroup g)
@@ -189,12 +199,12 @@ internal static class TextReport
             var notes = new List<string>();
             if (c.Selected is { Name: not "origin" } sel)
             {
-                notes.Add($"remote '{sel.Name}'");
+                notes.Add($"リモート '{sel.Name}'");
             }
 
             if (c.HasMultipleRemotes)
             {
-                notes.Add($"{c.Remotes.Count} remotes: {string.Join(", ", c.Remotes.Select(r => r.Name))}");
+                notes.Add($"リモート {c.Remotes.Count} 個: {string.Join(", ", c.Remotes.Select(r => r.Name))}");
             }
 
             var suffix = notes.Count > 0 ? $"  [{string.Join("; ", notes)}]" : string.Empty;

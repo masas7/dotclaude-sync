@@ -94,7 +94,7 @@ public sealed class DotClaudeSyncApiClient
     /// </summary>
     public async Task<Device> RegisterDeviceAsync(DeviceInfo info, CancellationToken ct = default)
     {
-        var sessionId = (CurrentTokens() ?? throw new LoginRequiredException("Not logged in.")).SessionId;
+        var sessionId = (CurrentTokens() ?? throw new LoginRequiredException("ログインしていません。")).SessionId;
         var body = new DeviceRegisterRequest(info.DeviceName, info.OsType, info.AgentVersion, sessionId, DeviceId);
         var device = await SendAsync<Device>(HttpMethod.Post, "devices", body, ct).ConfigureAwait(false);
         DeviceId = device.DeviceId;
@@ -153,7 +153,7 @@ public sealed class DotClaudeSyncApiClient
 
     private async Task<HttpResponseMessage> SendAuthorizedAsync(HttpMethod method, string path, Func<object?> body, CancellationToken ct)
     {
-        var tokens = CurrentTokens() ?? throw new LoginRequiredException("Not logged in.");
+        var tokens = CurrentTokens() ?? throw new LoginRequiredException("ログインしていません。");
         if (IsNearExpiry(tokens))
         {
             tokens = await RefreshAsync(tokens, force: false, ct).ConfigureAwait(false);
@@ -189,7 +189,7 @@ public sealed class DotClaudeSyncApiClient
         try
         {
             var current = CurrentTokens()
-                ?? throw new LoginRequiredException("Not logged in.");
+                ?? throw new LoginRequiredException("ログインしていません。");
 
             // Someone else refreshed while we waited: use theirs rather than burning another rotation.
             if (!force && !ReferenceEquals(current, seen))
@@ -206,7 +206,7 @@ public sealed class DotClaudeSyncApiClient
                 var problem = await TryReadProblemAsync(response, ct).ConfigureAwait(false);
                 ClearTokens();
                 throw new LoginRequiredException(
-                    "The login session has expired or was revoked.",
+                    "ログインのセッションの期限が切れたか、取り消されました。",
                     new ApiProblemException(response.StatusCode, problem.Problem, null, problem.Raw));
             }
 
@@ -288,11 +288,11 @@ public sealed class DotClaudeSyncApiClient
         try
         {
             return await response.Content.ReadFromJsonAsync<T>(ApiJson.Options, ct).ConfigureAwait(false)
-                ?? throw new InvalidDataException($"The server returned an empty {typeof(T).Name}.");
+                ?? throw new InvalidDataException($"サーバーの応答（{typeof(T).Name}）が空でした。");
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"The server returned a {typeof(T).Name} that could not be read: {ex.Message}", ex);
+            throw new InvalidDataException($"サーバーの応答（{typeof(T).Name}）を読めませんでした: {ex.Message}", ex);
         }
     }
 
