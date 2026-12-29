@@ -36,7 +36,7 @@ public static class ConfigPaths
         {
             if (string.IsNullOrEmpty(appData))
             {
-                throw new InvalidOperationException("The roaming application data folder (APPDATA) is not available.");
+                throw new InvalidOperationException("アプリケーションデータのフォルダー（APPDATA）がわかりません。");
             }
 
             return Path.Combine(appData, AppFolder);
@@ -50,7 +50,7 @@ public static class ConfigPaths
 
         if (string.IsNullOrEmpty(home))
         {
-            throw new InvalidOperationException("The home folder is not known (HOME is unset).");
+            throw new InvalidOperationException("ホームフォルダーがわかりません（HOME が設定されていません）。");
         }
 
         return Path.Combine(home, ".config", AppFolder);

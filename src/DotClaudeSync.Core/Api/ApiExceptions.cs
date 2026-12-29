@@ -51,4 +51,4 @@ public class ApiProblemException : Exception
 /// The saved tokens have been cleared; the user has to run <c>dotclaude-sync login</c>.
 /// </summary>
 public sealed class LoginRequiredException(string reason, Exception? inner = null)
-    : Exception($"{reason} Please run `dotclaude-sync login`.", inner);
+    : Exception($"{reason}`dotclaude-sync login` を実行してください。", inner);
