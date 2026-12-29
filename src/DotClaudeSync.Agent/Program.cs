@@ -13,6 +13,8 @@ switch (args[0])
 {
     case "scan":
         return ScanCommand.Run(args[1..]);
+    case "files":
+        return FilesCommand.Run(args[1..]);
     case "login":
         return await AuthCommands.LoginAsync(args[1..]);
     case "logout":
@@ -32,6 +34,7 @@ static void PrintUsage()
 
         Usage:
           dotclaude-sync scan [--root <path>]... [--skip <name>]... [--json <file>]
+          dotclaude-sync files [--root <path>]... [--skip <name>]... [--json <file>]   同期の対象とハッシュの一覧（読むだけ。詳しくは files --help）
           dotclaude-sync login [--server <url>] [--user <id>] [--password-stdin] [--device-name <name>]
           dotclaude-sync logout
           dotclaude-sync status
