@@ -48,6 +48,19 @@ dotclaude-sync logout                                          # サーバーの
   - トークン: Windows は DPAPI で暗号化した `tokens.dat`、Linux は所有者だけが読める（0600）`tokens.json`
 - `status` はトークンを表示しない
 
+## 使い方（同期の対象の一覧）
+
+```
+dotclaude-sync files                      # 同期の対象のファイルと、そのハッシュを一覧にする（読むだけ）
+dotclaude-sync files --json files.json    # 機械向けの JSON も書き出す
+```
+
+- クローンを探す場所は `scan` と同じです（`--root`・`--skip` も同じ）。`~/.claude` の場所は `CLAUDE_CONFIG_DIR` で変えられます
+- スコープ（ユーザー全体・案件のメモリー・案件の `CLAUDE.local.md`）ごと、リポジトリ（そろえたリモートの URL）ごとに、相対パス・大きさ・ハッシュ・改行・BOM・どのクローンのものかを出し、最後に集計を出します
+- ハッシュは、UTF-8・BOM なし・改行 LF にそろえてから取る SHA-256 です。`settings.json` は `hooks` と `statusLine` を外してから取ります
+- サーバーへは送りません。ファイルも書きません（`--json` を除く）。`.credentials.json` と `~/.claude.json` は開きません
+- 1 MiB を超えるファイル・テキストでないファイル・git に入っている `CLAUDE.local.md` は、送らない印を付けて出します
+
 ## API
 
 エージェントとサーバーの約束は [api/](api/README.md)（OpenAPI 3.1）。
