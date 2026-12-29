@@ -274,6 +274,7 @@ paths:
 
         初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
         消したファイルは `isTombstone: true`（中身なし）で送る。
+        比べるとき、`UserGlobal` の `settings.json` は JSON のキーの順をそろえた形で比べる（キーの順や空白の違いだけでは `Identical`）。保存する中身は送ったまま。
       requestBody:
         required: true
         content:
@@ -688,6 +689,12 @@ components:
           required: [clientRef, baseVersionNo, isTombstone]
           properties:
             clientRef: { type: string, maxLength: 100, description: エージェントが付ける目印。結果に同じ値が返る }
+            deviceRepositoryId:
+              type: [string, "null"]
+              format: uuid
+              description: |
+                どのクローンから送ったか（API-REPO01 の結果の `deviceRepositoryId`）。`ProjectMemory`・`ProjectLocal` では必須、`UserGlobal` では null。
+                `Accepted`・`Identical` のとき、サーバーはこのクローン（`UserGlobal` はこのマシン）の受け取った版を今の版にする
             baseVersionNo: { type: integer, minimum: 0, description: どの版をもとに書き換えたか。0 は新しく作った（このマシンでは初めて） }
             isTombstone: { type: boolean }
             content:
