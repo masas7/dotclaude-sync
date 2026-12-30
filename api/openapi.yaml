@@ -273,7 +273,11 @@ paths:
         | `Conflict` | `baseVersionNo` が今の版と違った（ほかのマシンが先に書き換えた）。送った版は候補として残し、ぶつかりを作る（または今あるぶつかりに足す） |
 
         初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
-        消したファイルは `isTombstone: true`（中身なし）で送る。
+        消したファイルは `isTombstone: true`（中身なし）で送る。サーバーにまだ無いファイルを消したと送ったときは `Identical` を返し、何も作らない（`syncFileId` は全部 0）。
+        `baseVersionNo` がサーバーの今の版より大きいときは 400（手元の状態が壊れている。エージェントは手元の状態を作り直す）。
+        比べるとき、`UserGlobal` の `settings.json` は JSON のキーの順をそろえた形で比べる（キーの順や空白の違いだけでは `Identical`）。保存する中身は送ったまま。
+
+        上限（超えたら 413）: 1 回の要求で 500 件まで、1 ファイルの中身（そろえたあと）は 4 MiB まで、1 回の要求の中身の合計は 16 MiB まで。
       requestBody:
         required: true
         content:
@@ -288,7 +292,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "413":
-          description: 大きすぎる（1 ファイル・1 回の要求の上限を超えた）
+          description: 大きすぎる（500 件・1 ファイル 4 MiB・1 回の合計 16 MiB のどれかを超えた）
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -688,6 +692,12 @@ components:
           required: [clientRef, baseVersionNo, isTombstone]
           properties:
             clientRef: { type: string, maxLength: 100, description: エージェントが付ける目印。結果に同じ値が返る }
+            deviceRepositoryId:
+              type: [string, "null"]
+              format: uuid
+              description: |
+                どのクローンから送ったか（API-REPO01 の結果の `deviceRepositoryId`）。`ProjectMemory`・`ProjectLocal` では必須、`UserGlobal` では null。
+                `Accepted`・`Identical` のとき、サーバーはこのクローン（`UserGlobal` はこのマシン）の受け取った版を今の版にする
             baseVersionNo: { type: integer, minimum: 0, description: どの版をもとに書き換えたか。0 は新しく作った（このマシンでは初めて） }
             isTombstone: { type: boolean }
             content:
@@ -709,7 +719,10 @@ components:
       properties:
         clientRef: { type: string }
         outcome: { type: string, enum: [Accepted, Identical, Conflict] }
-        syncFileId: { type: string, format: uuid }
+        syncFileId:
+          type: string
+          format: uuid
+          description: "全部 0（`00000000-0000-0000-0000-000000000000`）は、サーバーにそのファイルが無いという意味（無いファイルを消したと送ったとき。`Identical`・`currentVersionNo` 0）。エージェントは手元の状態からそのファイルを外す"
         versionNo: { type: integer, description: "送った版の版番号（`Identical` では無い）" }
         changeSeq: { type: integer, format: int64, description: "`Accepted` のときの通し番号" }
         currentVersionNo: { type: integer, description: 今の版番号 }
@@ -743,6 +756,10 @@ components:
         isCurrent: { type: boolean, description: 今の版か }
         deviceId: { type: string, format: uuid }
         deviceName: { type: string }
+        deviceRepositoryId:
+          type: [string, "null"]
+          format: uuid
+          description: どのクローンから送った版か。ユーザー全体のファイル（`UserGlobal`）は null
         createdAt: { type: string, format: date-time }
         content:
           oneOf:

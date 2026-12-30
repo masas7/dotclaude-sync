@@ -77,7 +77,8 @@ public class SyncTargetCollectorTests
             r.Files.Select(f => f.RelativePath).Order(StringComparer.Ordinal));
         Assert.All(r.Files, f => Assert.Equal(SyncScope.UserGlobal, f.Scope));
         Assert.True(r.Files.Single(f => f.RelativePath == "review.md").NeedsChoice);
-        Assert.True(r.Files.Single(f => f.RelativePath == "skills/mine/SKILL.md").NeedsChoice);
+        // A hand-made skill is synced as is (tool-installed ones are told apart by their marker file).
+        Assert.False(r.Files.Single(f => f.RelativePath == "skills/mine/SKILL.md").NeedsChoice);
         Assert.False(r.Files.Single(f => f.RelativePath == "CLAUDE.md").NeedsChoice);
     }
 

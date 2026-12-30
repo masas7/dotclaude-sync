@@ -135,6 +135,16 @@ public sealed class DotClaudeSyncApiClient
     public Task<StoredTokens> RefreshAsync(CancellationToken ct = default) =>
         RefreshAsync(CurrentTokens(), force: true, ct);
 
+    // ---- sync --------------------------------------------------------------------------------
+
+    /// <summary>API-REPO01. Sends every clone of this machine (the server replaces its list).</summary>
+    public Task<ClonesReportResult> ReportClonesAsync(ClonesReport report, CancellationToken ct = default) =>
+        SendAsync<ClonesReportResult>(HttpMethod.Put, "devices/me/clones", report, ct);
+
+    /// <summary>API-SYNC02. Sends changed files; one result per item.</summary>
+    public Task<UploadResponse> UploadVersionsAsync(UploadRequest request, CancellationToken ct = default) =>
+        SendAsync<UploadResponse>(HttpMethod.Post, "files/versions", request, ct);
+
     // ---- generic authorized calls ------------------------------------------------------------
 
     /// <summary>Sends an authorized request and reads a JSON response.</summary>

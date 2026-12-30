@@ -37,6 +37,12 @@ public enum SkipReason
 
     /// <summary>Could not ask git whether it is tracked.</summary>
     TrackingUnknown,
+
+    /// <summary>
+    /// In a skill folder installed by a tool (it has a marker file such as <c>.aws-skill-metadata</c>; spec 5.1).
+    /// The tool installs it again on each machine. Not read.
+    /// </summary>
+    ToolInstalledSkill,
 }
 
 /// <summary>Marks on a working folder whose handling is chosen on the first run (spec 4: undecided).</summary>
@@ -97,7 +103,10 @@ public sealed record SyncTargetFile
     /// <summary>Detail for <see cref="Skip"/> (e.g. the git error).</summary>
     public string? SkipDetail { get; init; }
 
-    /// <summary>The user chooses on the first run whether to sync it (user-added md under <c>~/.claude</c>, skills).</summary>
+    /// <summary>
+    /// The user chooses on the first run whether to sync it: user-added md directly under <c>~/.claude</c>,
+    /// and files of nested / tool-made working folders (<see cref="CloneMarks"/>).
+    /// </summary>
     public bool NeedsChoice { get; init; }
 
     /// <summary>Top-level keys removed before hashing (<c>settings.json</c>).</summary>
@@ -202,6 +211,8 @@ public sealed record SyncTargetSummary(
     int TooLarge,
     int NotText,
     int OtherSkipped,
+    int ToolInstalledSkills,
+    int ToolInstalledSkillFolders,
     int NeedsChoice,
     int MarkedClones,
     int LinksNotFollowed);
