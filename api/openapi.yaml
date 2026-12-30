@@ -273,8 +273,11 @@ paths:
         | `Conflict` | `baseVersionNo` が今の版と違った（ほかのマシンが先に書き換えた）。送った版は候補として残し、ぶつかりを作る（または今あるぶつかりに足す） |
 
         初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
-        消したファイルは `isTombstone: true`（中身なし）で送る。
+        消したファイルは `isTombstone: true`（中身なし）で送る。サーバーにまだ無いファイルを消したと送ったときは `Identical` を返し、何も作らない。
+        `baseVersionNo` がサーバーの今の版より大きいときは 400（手元の状態が壊れている。エージェントは手元の状態を作り直す）。
         比べるとき、`UserGlobal` の `settings.json` は JSON のキーの順をそろえた形で比べる（キーの順や空白の違いだけでは `Identical`）。保存する中身は送ったまま。
+
+        上限（超えたら 413）: 1 回の要求で 500 件まで、1 ファイルの中身（そろえたあと）は 4 MiB まで、1 回の要求の中身の合計は 16 MiB まで。
       requestBody:
         required: true
         content:
@@ -289,7 +292,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "413":
-          description: 大きすぎる（1 ファイル・1 回の要求の上限を超えた）
+          description: 大きすぎる（500 件・1 ファイル 4 MiB・1 回の合計 16 MiB のどれかを超えた）
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -750,6 +753,10 @@ components:
         isCurrent: { type: boolean, description: 今の版か }
         deviceId: { type: string, format: uuid }
         deviceName: { type: string }
+        deviceRepositoryId:
+          type: [string, "null"]
+          format: uuid
+          description: どのクローンから送った版か。ユーザー全体のファイル（`UserGlobal`）は null
         createdAt: { type: string, format: date-time }
         content:
           oneOf:
