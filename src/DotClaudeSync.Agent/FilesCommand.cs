@@ -234,6 +234,7 @@ internal static class FilesTextReport
         w.WriteLine($"  中身が違う組                   {s.DivergentPaths}");
         w.WriteLine($"  大きすぎる（{SyncTargetLimits.MaxFileBytes / 1024 / 1024} MiB 超）        {s.TooLarge}");
         w.WriteLine($"  テキストでない                 {s.NotText}");
+        w.WriteLine($"  ツールが入れたスキル           {s.ToolInstalledSkills}（{s.ToolInstalledSkillFolders} フォルダー）");
         w.WriteLine($"  そのほか送らない               {s.OtherSkipped}");
         w.WriteLine($"  たどらなかったリンク           {s.LinksNotFollowed}");
         w.WriteLine($"  探したフォルダー               {scan.Stats.DirectoriesVisited}（見つからない場所 {scan.MissingRoots.Count}）");
@@ -329,6 +330,7 @@ internal static class FilesTextReport
         SkipReason.Unreadable => "読めない",
         SkipReason.TrackedByGit => "git に入っている",
         SkipReason.TrackingUnknown => "git に入っているか確かめられない",
+        SkipReason.ToolInstalledSkill => "ツールが入れたスキル",
         _ => r.ToString(),
     };
 

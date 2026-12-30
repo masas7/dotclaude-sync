@@ -53,6 +53,7 @@ public sealed class SyncTargetCollector
     private readonly StringComparison _cmp;
     private readonly StringComparer _comparer;
     private int _linksNotFollowed;
+    private int _toolSkillFolders;
 
     private SyncTargetCollector(SyncTargetOptions options)
     {
@@ -146,6 +147,19 @@ public sealed class SyncTargetCollector
             }
         }
 
+        // Nested / tool-made working folders: whether to sync them is chosen on the first run (spec 4).
+        var marked = repoClones.Values.Where(rc => rc.Marks != CloneMarks.None).Select(rc => rc.WorkingFolder.Path).ToHashSet(_comparer);
+        if (marked.Count > 0)
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                if (files[i].ClonePath is { } cp && marked.Contains(cp))
+                {
+                    files[i] = files[i] with { NeedsChoice = true };
+                }
+            }
+        }
+
         files.Sort(CompareFiles);
         var repositories = repoClones.Values
             .GroupBy(rc => rc.WorkingFolder.Selected!.Normalized.Key, StringComparer.Ordinal)
@@ -221,16 +235,78 @@ public sealed class SyncTargetCollector
                 continue;
             }
 
-            foreach (var f in WalkFiles(dir, SkippedUserSubfolders, topLevelSkip: folder == "skills" ? "synced" : null))
+            if (folder == "skills")
             {
-                var rel = folder + "/" + f.Relative;
-                var file = Describe(f.Full, SyncScope.UserGlobal, rel, null, null);
+                foreach (var f in CollectSkills(dir))
+                {
+                    yield return f;
+                }
 
-                // Tool-installed skills cannot be told apart yet (spec 1.2): chosen on the first run.
-                yield return folder == "skills" ? file with { NeedsChoice = true } : file;
+                continue;
+            }
+
+            foreach (var f in WalkFiles(dir, SkippedUserSubfolders))
+            {
+                yield return Describe(f.Full, SyncScope.UserGlobal, folder + "/" + f.Relative, null, null);
             }
         }
     }
+
+    /// <summary>
+    /// <c>skills/</c>: a skill folder with a marker file (<see cref="FindToolSkillMarker"/>) was installed by a
+    /// tool and is listed as <see cref="SkipReason.ToolInstalledSkill"/> without being read (spec 5.1).
+    /// <c>skills/synced/</c> is Claude's own sync and is not visited.
+    /// </summary>
+    private IEnumerable<SyncTargetFile> CollectSkills(string skillsDir)
+    {
+        foreach (var f in WalkFiles(skillsDir, SkippedUserSubfolders, topLevelSkip: "synced", topLevelFoldersToo: false))
+        {
+            yield return Describe(f.Full, SyncScope.UserGlobal, "skills/" + f.Relative, null, null);
+        }
+
+        foreach (var name in ListNames(skillsDir, files: false).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            if (name.Equals("synced", _cmp) || SkippedUserSubfolders.Contains(name))
+            {
+                continue;
+            }
+
+            var skillDir = Path.Join(skillsDir, name);
+            var marker = FindToolSkillMarker(skillDir);
+            if (marker is not null)
+            {
+                _toolSkillFolders++;
+            }
+
+            foreach (var f in WalkFiles(skillDir, SkippedUserSubfolders))
+            {
+                var rel = "skills/" + name + "/" + f.Relative;
+                yield return marker is null
+                    ? Describe(f.Full, SyncScope.UserGlobal, rel, null, null)
+                    : Listed(f.Full, SyncScope.UserGlobal, rel, null, null, SkipReason.ToolInstalledSkill, marker);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Dot files that are common in a hand-made skill folder and therefore not taken as a tool's marker.
+    /// </summary>
+    public static readonly IReadOnlySet<string> OrdinarySkillDotFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".gitignore", ".gitattributes", ".gitkeep", ".keep", ".DS_Store", ".editorconfig", ".prettierrc",
+        ".prettierignore", ".npmignore", ".eslintrc", ".env.example", ".python-version", ".nvmrc",
+    };
+
+    /// <summary>
+    /// The marker file a tool leaves in a skill folder it installed (e.g. <c>.aws-skill-metadata</c>,
+    /// <c>.mt-owned</c>): a file directly in the folder whose name starts with <c>.</c> and is not one of
+    /// <see cref="OrdinarySkillDotFiles"/>. Null for a hand-made skill. Only names are looked at.
+    /// </summary>
+    public static string? FindToolSkillMarker(string skillDir) =>
+        ListNames(skillDir, files: true)
+            .Where(n => n.Length > 1 && n[0] == '.' && !OrdinarySkillDotFiles.Contains(n) && !ClaudeDirectory.IsNeverRead(n))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
 
     private PluginListing ListPlugins()
     {
@@ -632,7 +708,9 @@ public sealed class SyncTargetCollector
             UnlinkedFiles: unlinked.Sum(u => u.Files.Count),
             TooLarge: all.Count(f => f.Skip == SkipReason.TooLarge),
             NotText: all.Count(f => f.Skip == SkipReason.NotText),
-            OtherSkipped: all.Count(f => f.Skip is not (SkipReason.None or SkipReason.TooLarge or SkipReason.NotText)),
+            OtherSkipped: all.Count(f => f.Skip is not (SkipReason.None or SkipReason.TooLarge or SkipReason.NotText or SkipReason.ToolInstalledSkill)),
+            ToolInstalledSkills: all.Count(f => f.Skip == SkipReason.ToolInstalledSkill),
+            ToolInstalledSkillFolders: _toolSkillFolders,
             NeedsChoice: all.Count(f => f.NeedsChoice),
             MarkedClones: repositories.Sum(r => r.Clones.Count(c => c.Marks != CloneMarks.None)),
             LinksNotFollowed: _linksNotFollowed);
@@ -657,7 +735,8 @@ public sealed class SyncTargetCollector
     // ------------------------------------------------------------------------------------------
     // File system helpers (symbolic links / junctions to folders are not followed)
 
-    private IEnumerable<(string Full, string Relative)> WalkFiles(string root, IReadOnlySet<string> skipFolders, string? topLevelSkip = null)
+    /// <param name="topLevelFoldersToo">False: only the files directly in <paramref name="root"/> (no folder is entered).</param>
+    private IEnumerable<(string Full, string Relative)> WalkFiles(string root, IReadOnlySet<string> skipFolders, string? topLevelSkip = null, bool topLevelFoldersToo = true)
     {
         var stack = new Stack<(string Dir, string Rel)>();
         stack.Push((root, string.Empty));
@@ -684,7 +763,9 @@ public sealed class SyncTargetCollector
                     {
                         _linksNotFollowed++;
                     }
-                    else if (!skipFolders.Contains(e.Name) && !(rel.Length == 0 && topLevelSkip is not null && e.Name.Equals(topLevelSkip, _cmp)))
+                    else if (!skipFolders.Contains(e.Name)
+                        && !(rel.Length == 0 && topLevelSkip is not null && e.Name.Equals(topLevelSkip, _cmp))
+                        && (rel.Length > 0 || topLevelFoldersToo))
                     {
                         stack.Push((Path.Join(dir, e.Name), childRel));
                     }

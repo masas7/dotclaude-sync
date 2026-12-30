@@ -285,24 +285,24 @@ internal static class AuthCommands
     }
 
     /// <summary>A message for the screen; .NET's own network messages are English, so they get a Japanese lead.</summary>
-    private static string Explain(Exception ex) => ex switch
+    internal static string Explain(Exception ex) => ex switch
     {
         TaskCanceledException => "サーバーから応答がありませんでした（時間切れか中止）。",
         HttpRequestException => $"サーバーに接続できませんでした（{ex.Message}）",
         _ => ex.Message,
     };
 
-    private static bool IsReportable(Exception ex) => ex is ApiProblemException or LoginRequiredException
+    internal static bool IsReportable(Exception ex) => ex is ApiProblemException or LoginRequiredException
         or HttpRequestException or TaskCanceledException or InvalidDataException or IOException or UnauthorizedAccessException;
 
-    private static HttpClient NewHttpClient()
+    internal static HttpClient NewHttpClient()
     {
         var http = new HttpClient { Timeout = HttpTimeout };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"dotclaude-sync/{AgentVersion()}");
         return http;
     }
 
-    private static CancellationTokenSource CancelOnCtrlC()
+    internal static CancellationTokenSource CancelOnCtrlC()
     {
         var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
