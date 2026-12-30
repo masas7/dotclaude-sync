@@ -273,7 +273,7 @@ paths:
         | `Conflict` | `baseVersionNo` が今の版と違った（ほかのマシンが先に書き換えた）。送った版は候補として残し、ぶつかりを作る（または今あるぶつかりに足す） |
 
         初めて同期するマシンは `baseVersionNo` を 0 で送る。サーバーにもう同じファイルがあり、中身が違えば、最初の合流（`InitialMerge`）のぶつかりになる。
-        消したファイルは `isTombstone: true`（中身なし）で送る。サーバーにまだ無いファイルを消したと送ったときは `Identical` を返し、何も作らない。
+        消したファイルは `isTombstone: true`（中身なし）で送る。サーバーにまだ無いファイルを消したと送ったときは `Identical` を返し、何も作らない（`syncFileId` は全部 0）。
         `baseVersionNo` がサーバーの今の版より大きいときは 400（手元の状態が壊れている。エージェントは手元の状態を作り直す）。
         比べるとき、`UserGlobal` の `settings.json` は JSON のキーの順をそろえた形で比べる（キーの順や空白の違いだけでは `Identical`）。保存する中身は送ったまま。
 
@@ -719,7 +719,10 @@ components:
       properties:
         clientRef: { type: string }
         outcome: { type: string, enum: [Accepted, Identical, Conflict] }
-        syncFileId: { type: string, format: uuid }
+        syncFileId:
+          type: string
+          format: uuid
+          description: "全部 0（`00000000-0000-0000-0000-000000000000`）は、サーバーにそのファイルが無いという意味（無いファイルを消したと送ったとき。`Identical`・`currentVersionNo` 0）。エージェントは手元の状態からそのファイルを外す"
         versionNo: { type: integer, description: "送った版の版番号（`Identical` では無い）" }
         changeSeq: { type: integer, format: int64, description: "`Accepted` のときの通し番号" }
         currentVersionNo: { type: integer, description: 今の版番号 }

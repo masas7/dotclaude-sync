@@ -216,6 +216,48 @@ public sealed class PushTests : IDisposable
     // ---- deletions ---------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_deletion_of_a_file_the_server_does_not_have_drops_it_from_the_state()
+    {
+        _t.File(Claude("CLAUDE.md"), "# me\n");
+        Store.Save(new SyncState
+        {
+            ServerUrl = FakeSyncServer.BaseUrl,
+            DeviceId = DeviceId,
+            Files = [new FileSyncState { Scope = SyncScope.UserGlobal, RelativePath = "agents/lost.md", SyncFileId = "11111111-1111-1111-1111-111111111111", VersionNo = 1, ContentHash = ContentNormalizer.HashHex("lost\n"u8) }],
+        });
+        _server.Override = q =>
+        {
+            if (q.Path != "files/versions")
+            {
+                return null;
+            }
+
+            var results = new System.Text.Json.Nodes.JsonArray();
+            foreach (var i in q.Json!["items"]!.AsArray())
+            {
+                var tomb = (bool)i!["isTombstone"]!;
+                results.Add(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["clientRef"] = (string?)i["clientRef"],
+                    ["outcome"] = tomb ? "Identical" : "Accepted",
+                    ["syncFileId"] = tomb ? "00000000-0000-0000-0000-000000000000" : "22222222-2222-2222-2222-222222222222",
+                    ["versionNo"] = tomb ? null : 1,
+                    ["currentVersionNo"] = tomb ? 0 : 1,
+                });
+            }
+
+            return FakeSyncServer.Json(new System.Text.Json.Nodes.JsonObject { ["results"] = results });
+        };
+
+        var r = await Push();
+
+        Assert.True((bool)_server.UploadedItems.Single(i => (string?)i["relativePath"] == "agents/lost.md")["isTombstone"]!);
+        Assert.Equal(1, r.Identical);
+        Assert.Equal(0, r.MissingResults);
+        Assert.Equal(["CLAUDE.md"], Store.Load().Files.Select(f => f.RelativePath));
+    }
+
+    [Fact]
     public async Task A_deleted_file_is_sent_as_a_tombstone_with_its_version()
     {
         _t.File(Claude("CLAUDE.md"), "# me\n");

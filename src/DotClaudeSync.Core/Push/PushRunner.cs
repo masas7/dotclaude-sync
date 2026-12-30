@@ -240,6 +240,15 @@ public sealed class PushRunner(DotClaudeSyncApiClient? client, SyncStateStore st
                 continue;
             }
 
+            if (r.Outcome == UploadOutcome.Identical && Guid.TryParse(r.SyncFileId, out var id) && id == Guid.Empty)
+            {
+                // The all-zero ID means the server does not have the file (a deletion of a file it never had):
+                // there is nothing to keep in the local state.
+                files.Remove(u.Key);
+                result.Identical++;
+                continue;
+            }
+
             var prev = u.Previous;
             var next = new FileSyncState
             {
